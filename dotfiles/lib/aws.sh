@@ -3,6 +3,7 @@
 bash_debug "Loading aws.sh"
 
 export AWS_CONFIG_WSL=true
+export AWS_PROFILE=EngineeringLead-642164060898
 
 function aws_help() {
     echo "☁️  AWS Helpers"
@@ -15,6 +16,43 @@ function aws_help() {
     echo "🔍 Utilities:"
     echo "  aws_secrets_json_validity <pattern>   Check JSON validity of secrets"
     echo "  aws_ecr <region>          Login to ECR in specified region"
+    echo ""
+    echo "  aws <args>                Runs aws sso login and retries when the SSO token has expired"
+}
+
+function aws_profile_arg() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --profile) echo "$2"; return ;;
+            --profile=*) echo "${1#--profile=}"; return ;;
+        esac
+        shift
+    done
+}
+
+function aws() {
+    if [ "$1" = "sso" ] || [ "$1" = "configure" ]; then
+        command aws "$@"
+        return
+    fi
+
+    local stderr_log status profile
+    stderr_log=$(mktemp)
+    command aws "$@" 2> >(tee "$stderr_log" >&2)
+    status=$?
+    wait
+
+    if [ $status -ne 0 ] && rg -qi "sso login|sso token|token from sso" "$stderr_log"; then
+        profile=$(aws_profile_arg "$@")
+        echo "🔑 SSO session expired, logging in..." >&2
+        if command aws sso login ${profile:+--profile "$profile"}; then
+            command aws "$@"
+            status=$?
+        fi
+    fi
+
+    rm -f "$stderr_log"
+    return $status
 }
 
 function aws_key_rotate() {

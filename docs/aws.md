@@ -6,11 +6,25 @@ Helper functions and utilities for working with Amazon Web Services (AWS) in a W
 
 ```bash
 export AWS_CONFIG_WSL=true
+export AWS_PROFILE=EngineeringLead-642164060898
 ```
+
+`AWS_PROFILE` makes the SSO profile the default, so `--profile` is only needed to target another one.
 
 When set to `true`, AWS credential operations will update both WSL and Windows credentials automatically.
 
 ## Functions
+
+### aws
+
+Wraps the AWS CLI. When a command fails because the SSO token has expired, it runs `aws sso login` (passing on any `--profile`) and retries the command once. The login opens in the Windows browser through `BROWSER=winbrowser` (see [WSL Helpers](wsl.md)).
+
+```bash
+aws sts get-caller-identity --profile EngineeringLead-642164060898
+# 🔑 SSO session expired, logging in...
+```
+
+Only interactive shells get this behaviour, because scripts don't source the function.
 
 ### aws_help
 
