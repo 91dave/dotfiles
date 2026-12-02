@@ -79,6 +79,7 @@ link bin/tmux-windows    "$HOME/.local/bin/tmux-windows"
 link bin/tmux-pick       "$HOME/.local/bin/tmux-pick"
 link bin/agent-state     "$HOME/.local/bin/agent-state"
 link bin/mdserve         "$HOME/.local/bin/mdserve"
+link bin/winbrowser      "$HOME/.local/bin/winbrowser"
 
 echo "claude-sessions (latest release of github.com/91dave/claude-sessions)..."
 link claude-sessions/config.json "$HOME/.config/claude-sessions/config.json"

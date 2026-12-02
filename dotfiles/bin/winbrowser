@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# explorer.exe mangles long URLs with query strings into a bare Explorer window, url.dll does not
+exec rundll32.exe url.dll,FileProtocolHandler "$1"

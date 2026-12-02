@@ -11,6 +11,9 @@ function wecho() {
 export USERPROFILE_WIN=$(wecho %USERPROFILE% | sed -e "s|\\\|/|g")
 export USERPROFILE_WSL=$(wslpath $USERPROFILE_WIN)
 
+## Open URLs (e.g. aws sso login) in the Windows default browser
+export BROWSER=winbrowser
+
 bash_debug "Loading wsl.sh"
 
 function wsl_help() {

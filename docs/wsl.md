@@ -10,6 +10,7 @@ Loaded automatically on shell startup:
 |----------|-------------|---------|
 | `USERPROFILE_WIN` | Windows user profile path (forward slashes) | `C:/Users/dave` |
 | `USERPROFILE_WSL` | WSL-mapped user profile path | `/mnt/c/Users/dave` |
+| `BROWSER` | Browser command for tools that open URLs, such as `aws sso login`. Points at `winbrowser`, which opens the URL in the Windows default browser via `rundll32.exe url.dll,FileProtocolHandler` | `winbrowser` |
 
 These are useful when passing paths to Windows executables (which can't resolve WSL paths):
 
