@@ -89,6 +89,17 @@ else
     echo "  skip (kubectl, jq or kubeconfig missing)"
 fi
 
+PLAYWRIGHT_VERSION=1.65.2
+PLAYWRIGHT_HOME="$HOME/.local/lib/playwright"
+echo "playwright $PLAYWRIGHT_VERSION + chromium ($PLAYWRIGHT_HOME)..."
+if npm install --silent --no-fund --no-audit --prefix "$PLAYWRIGHT_HOME" "playwright@$PLAYWRIGHT_VERSION" \
+    && PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_HOME/browsers" "$PLAYWRIGHT_HOME/node_modules/.bin/playwright" install chromium \
+    | sed 's/^/  /'; then
+    :
+else
+    echo "  could not install playwright; check node/npm and re-run ./install.sh"
+fi
+
 echo "claude-sessions (latest release of github.com/91dave/claude-sessions)..."
 link claude-sessions/config.json "$HOME/.config/claude-sessions/config.json"
 [ -L "$HOME/.local/bin/claude-sessions" ] && rm -f "$HOME/.local/bin/claude-sessions"
