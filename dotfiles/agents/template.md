@@ -20,6 +20,7 @@ You are a model running in {{HARNESS}}. You are running under WSL on a windows s
 - use `rg` (ripgrep) instead of `grep` for fast recursive text search
 - use `fdfind` instead of `find` for fast file finding
 - use `terraform` via a container (locally installed version is old)
+- use `aws sso login` if AWS CLI commands fail (it will auto-open in my browser and login)
 
 ### Harness Rules
 
@@ -64,6 +65,16 @@ Search the web and fetch pages as clean markdown (no API keys needed).
 web search "query terms"
 web fetch "https://example.com"
 ```
+
+### Windows Browser
+
+To open something in my browser run `winbrowser <url>`. Do this when:
+
+- Opening a pull request on my behalf
+- You're creating an artifact for me
+- When creating a demo or example
+
+Don't open the same thing for me more than once in a session (to save my tabs!)
 
 @repos.md
 
