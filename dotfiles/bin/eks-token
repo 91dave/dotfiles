@@ -1,0 +1,99 @@
+#!/bin/bash
+set -uo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage:
+  eks-token <aws args>           Run aws (normally 'eks get-token ...'), logging in to SSO and retrying once if the session has expired
+  eks-token --patch-kubeconfig   Point every 'aws eks get-token' user in the kubeconfig at eks-token
+EOF
+}
+
+patch_kubeconfig() {
+    local self config user arg
+    local -a exec_args
+    self="$(realpath -s "$0")"
+    config=$(kubectl config view --raw -o json)
+    mapfile -t users < <(jq -r '
+        .users[]?
+        | select(.user.exec.command == "aws" and ((.user.exec.args // []) | index(["eks", "get-token"]) != null))
+        | .name' <<< "$config")
+
+    if [ ${#users[@]} -eq 0 ]; then
+        echo "  no kubeconfig users to patch"
+        return 0
+    fi
+
+    for user in "${users[@]}"; do
+        exec_args=()
+        while IFS= read -r arg; do
+            exec_args+=(--exec-arg="$arg")
+        done < <(jq -r --arg u "$user" '.users[] | select(.name == $u) | .user.exec.args[]' <<< "$config")
+        kubectl config set-credentials "$user" --exec-command="$self" "${exec_args[@]}" >/dev/null
+        echo "  patched $user"
+    done
+}
+
+profile_from_args() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --profile) echo "$2"; return ;;
+            --profile=*) echo "${1#--profile=}"; return ;;
+        esac
+        shift
+    done
+}
+
+sso_profile_for() {
+    local profile="$1" hops=0 source
+    while [ $hops -lt 5 ]; do
+        if [ -n "$(aws configure get sso_session --profile "$profile" 2>/dev/null)" ] \
+            || [ -n "$(aws configure get sso_start_url --profile "$profile" 2>/dev/null)" ]; then
+            echo "$profile"
+            return
+        fi
+        source=$(aws configure get source_profile --profile "$profile" 2>/dev/null)
+        [ -z "$source" ] && break
+        profile="$source"
+        hops=$((hops + 1))
+    done
+    echo "$1"
+}
+
+sso_login() {
+    local profile="$1"
+    [ -z "${BROWSER:-}" ] && command -v winbrowser >/dev/null && export BROWSER=winbrowser
+
+    exec 9>"${XDG_RUNTIME_DIR:-/tmp}/eks-token-sso-$profile.lock"
+    flock 9
+
+    if aws sts get-caller-identity --profile "$profile" >/dev/null 2>&1; then
+        return 0
+    fi
+
+    echo "🔑 eks-token: SSO session for '$profile' expired, logging in..." >&2
+    aws sso login --profile "$profile" >&2
+}
+
+case "${1:-}" in
+    --patch-kubeconfig) patch_kubeconfig; exit ;;
+    ""|-h|--help) usage; exit ;;
+esac
+
+stderr_log=$(mktemp)
+trap 'rm -f "$stderr_log"' EXIT
+
+aws "$@" 2>"$stderr_log"
+status=$?
+
+if [ $status -ne 0 ] && rg -qi "sso login|sso token|token from sso|sso session" "$stderr_log"; then
+    profile=$(profile_from_args "$@")
+    profile="${profile:-${AWS_PROFILE:-default}}"
+    if sso_login "$(sso_profile_for "$profile")"; then
+        aws "$@"
+        exit
+    fi
+fi
+
+cat "$stderr_log" >&2
+exit $status

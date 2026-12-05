@@ -80,6 +80,14 @@ link bin/tmux-pick       "$HOME/.local/bin/tmux-pick"
 link bin/agent-state     "$HOME/.local/bin/agent-state"
 link bin/mdserve         "$HOME/.local/bin/mdserve"
 link bin/winbrowser      "$HOME/.local/bin/winbrowser"
+link bin/eks-token       "$HOME/.local/bin/eks-token"
+
+echo "kubeconfig EKS credentials (SSO login on expiry via eks-token)..."
+if command -v kubectl >/dev/null && command -v jq >/dev/null && [ -f "${KUBECONFIG:-$HOME/.kube/config}" ]; then
+    "$HOME/.local/bin/eks-token" --patch-kubeconfig
+else
+    echo "  skip (kubectl, jq or kubeconfig missing)"
+fi
 
 echo "claude-sessions (latest release of github.com/91dave/claude-sessions)..."
 link claude-sessions/config.json "$HOME/.config/claude-sessions/config.json"

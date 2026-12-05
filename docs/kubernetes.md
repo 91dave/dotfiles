@@ -16,6 +16,20 @@ PREF_k8s_test=testing
 PREF_k8s_prod=production
 ```
 
+## EKS Authentication
+
+`install.sh` points every kubeconfig user that runs `aws eks get-token` at `eks-token` instead. It passes its arguments to `aws` and, when the SSO session has expired, runs `aws sso login` and retries once. That covers every way of reaching `kubectl`, including aliases, functions, `helm`, `k9s` and coding agents.
+
+- The login runs against the SSO profile behind the context's profile, following `source_profile` (so `eks-admin` logs in as `devops`).
+- Login output goes to stderr, because `kubectl` reads the token from stdout.
+- A lock means parallel `kubectl` calls trigger one login between them.
+
+`aws eks update-kubeconfig` resets the command to `aws`. Re-apply the patch afterwards:
+
+```bash
+eks-token --patch-kubeconfig
+```
+
 ## Context Switching
 
 Dynamic aliases are created for each configured cluster:
