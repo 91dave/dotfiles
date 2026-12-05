@@ -3,7 +3,9 @@
 bash_debug "Loading aws.sh"
 
 export AWS_CONFIG_WSL=true
-export AWS_PROFILE=EngineeringLead-642164060898
+export AWS_PROFILE=devops
+
+alias awsadmin='aws --profile admin'
 
 function aws_help() {
     echo "☁️  AWS Helpers"
@@ -12,6 +14,7 @@ function aws_help() {
     echo "  aws_key_rotate            Rotate your AWS access keys"
     echo "  aws_role_assume [arn]     Assume a role (clears if no ARN)"
     echo "  aws_role_clear            Clear assumed role credentials"
+    echo "  awsadmin <args>           Run one aws command with the admin SSO profile"
     echo ""
     echo "🔍 Utilities:"
     echo "  aws_secrets_json_validity <pattern>   Check JSON validity of secrets"
