@@ -341,6 +341,34 @@ DOCKER=$(wslexe get docker podman)
 echo $DOCKER
 ```
 
+### Tailscale Blocks Twingate
+
+**Symptom:** with Tailscale up in WSL, Twingate resources resolve to a `100.96.x.x` address but
+connections time out. Run `tailscale down` and they work again.
+
+**Cause:** Twingate allocates addresses from `100.96.0.0/12`, which is inside Tailscale's CGNAT range
+`100.64.0.0/10`. Mirrored networking puts Twingate's Windows adapter on `eth0`. Tailscale's `ts-input`
+iptables chain drops any `100.64.0.0/10` traffic that doesn't arrive on `tailscale0`, so the
+Twingate replies are discarded. DNS is not the problem as long as `--accept-dns=false` is set.
+Without it, Tailscale rewrites `/etc/resolv.conf` and Twingate names stop resolving too.
+
+**Fix:** stop Tailscale managing iptables and DNS in WSL. Both settings persist across restarts:
+
+```bash
+sudo tailscale set --operator=$USER
+tailscale set --netfilter-mode=off --accept-dns=false
+```
+
+The trade-off is that Tailscale no longer adds its own firewall rules here. That's fine for a
+client-only node, but you'd need to revisit it before advertising routes or running as an exit node.
+
+**Verify:** Kibana should return `200` over Twingate, and the tailnet peer should still reply:
+
+```bash
+curl -sk -o /dev/null -w "%{http_code}\n" https://kibana-logs-query.quartex.uk
+tailscale ping <peer>
+```
+
 ### Path Issues
 
 ```bash
