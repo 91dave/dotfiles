@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+SELF_DIR="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)"
+source "$SELF_DIR/../agents/hooks/grants.sh"
+
+read -r -a GRANT_CMD <<<"${CLAUDE_GRANT_HELPER:-sudo /usr/local/sbin/claude-grant}"
+read -r -a REVOKE_CMD <<<"${CLAUDE_GRANT_REVOKE_HELPER:-sudo -n /usr/local/sbin/claude-grant-revoke}"
+STATUS_DIR=${CLAUDE_GRANTS_DIR:-$GRANTS_DIR}
+
+usage() {
+    cat >&2 <<'EOF'
+usage: grant push [once|always] [--global] [path]   pre-approve agent git pushes for this repo, or all repos with --global
+       grant hooks [once|always]                    let agents edit hooks and grant tooling (once: until the next git commit)
+       grant revoke [--global|--all|hooks|path]     withdraw grants (no password needed)
+       grant status                                 list active grants
+       grant --popup                                interactive menu (tmux prefix+P)
+Mode defaults to once. Granting asks for your sudo password every time, so an agent cannot grant itself.
+EOF
+    exit 2
+}
+
+repo_of() {
+    git -C "${1:-$PWD}" rev-parse --show-toplevel 2>/dev/null || {
+        echo "grant: ${1:-$PWD} is not in a git repo (use --global)" >&2
+        exit 1
+    }
+}
+
+parse_grant() {  # parse_grant <kind> <args...>: sets MODE, GLOBAL and TARGET_PATH
+    MODE=once GLOBAL=0 TARGET_PATH=""
+    shift
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            once | always) MODE=$1 ;;
+            --global) GLOBAL=1 ;;
+            -*) usage ;;
+            *) [[ -d $1 ]] || usage; TARGET_PATH=$1 ;;
+        esac
+        shift
+    done
+}
+
+grant_push() {
+    parse_grant push "$@"
+    local scope=global
+    [[ $GLOBAL == 1 ]] || scope=$(repo_of "$TARGET_PATH")
+    "${GRANT_CMD[@]}" push "$scope" "$MODE"
+}
+
+grant_hooks() {
+    parse_grant hooks "$@"
+    [[ -z $TARGET_PATH ]] || usage
+    "${GRANT_CMD[@]}" hooks global "$MODE"
+}
+
+revoke() {
+    case ${1:-} in
+        --all) "${REVOKE_CMD[@]}" --all ;;
+        --global) "${REVOKE_CMD[@]}" push global all ;;
+        hooks) "${REVOKE_CMD[@]}" hooks global all ;;
+        "") "${REVOKE_CMD[@]}" push "$(grant_key "$(repo_of)")" all ;;
+        *) "${REVOKE_CMD[@]}" push "$(grant_key "$(repo_of "$1")")" all ;;
+    esac
+}
+
+status() {
+    local file name found=0
+    for file in "$STATUS_DIR"/push-* "$STATUS_DIR"/hooks-*; do
+        [[ -f $file ]] || continue
+        name=$(basename "$file")
+        printf '%-5s %-7s %s\n' "${name%%-*}" "${name##*.}" "$(head -n1 "$file")"
+        found=1
+    done
+    [[ $found == 1 ]] || echo "No active grants: pushes need approval and hook edits are blocked."
+    if [[ -d $STATUS_DIR ]] && ! grants_dir_trusted "$STATUS_DIR"; then
+        echo "Warning: $STATUS_DIR is not root-owned 755, so the hooks ignore it. Re-run: sudo dotfiles/sudo/install-grants.sh" >&2
+    fi
+}
+
+popup() {
+    local repo choice
+    repo=$(git rev-parse --show-toplevel 2>/dev/null || true)
+    while true; do
+        clear
+        echo "Repo: ${repo:-not in a git repo}"
+        echo
+        status
+        cat <<'EOF'
+
+ 1  next push, this repo         3  next push, any repo
+ 2  all pushes, this repo        4  all pushes, any repo
+ 5  hook edits until next commit 6  hook edits until revoked
+ r  revoke this repo             R  revoke everything
+ q  quit
+EOF
+        read -r -n1 -p "> " choice
+        echo
+        case $choice in
+            1) grant_push once ;;
+            2) grant_push always ;;
+            3) grant_push once --global ;;
+            4) grant_push always --global ;;
+            5) grant_hooks once ;;
+            6) grant_hooks always ;;
+            r) revoke ;;
+            R) revoke --all ;;
+            q | "") return 0 ;;
+            *) continue ;;
+        esac
+        read -r -n1 -p "Press any key..." _
+    done
+}
+
+case ${1:-} in
+    push) shift; grant_push "$@" ;;
+    hooks) shift; grant_hooks "$@" ;;
+    revoke) shift; revoke "$@" ;;
+    status) status ;;
+    --popup) popup ;;
+    *) usage ;;
+esac
