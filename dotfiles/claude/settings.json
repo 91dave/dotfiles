@@ -44,6 +44,9 @@
     ],
     "defaultMode": "auto"
   },
+  "env": {
+    "CLAUDE_SHELL_WRITES": "check"
+  },
   "skillOverrides": {
     "work-item-authoring": "user-invocable-only"
   },
@@ -71,6 +74,16 @@
       }
     ],
     "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/repos/dotfiles/dotfiles/agents/hooks/no-comment-guard.py --allow-single-line --no-azdo-refs",
+            "timeout": 30
+          }
+        ]
+      },
       {
         "hooks": [
           {
@@ -107,7 +120,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 /mnt/c/Code/_docs/docs-claude-helpers/hooks/no-comment-guard.py --allow-single-line --no-azdo-refs",
+            "command": "python3 $HOME/repos/dotfiles/dotfiles/agents/hooks/no-comment-guard.py --allow-single-line --no-azdo-refs",
             "timeout": 10,
             "statusMessage": "Checking for Claude-authored comments"
           }
@@ -132,6 +145,11 @@
             "command": "bash $HOME/repos/dotfiles/dotfiles/agents/hooks/command-guard.sh",
             "timeout": 10,
             "statusMessage": "Enforce bash rules"
+          },
+          {
+            "type": "command",
+            "command": "python3 $HOME/repos/dotfiles/dotfiles/agents/hooks/no-comment-guard.py --allow-single-line --no-azdo-refs",
+            "timeout": 30
           }
         ]
       }
@@ -148,6 +166,11 @@
           {
             "type": "command",
             "command": "bash $HOME/repos/dotfiles/dotfiles/bin/agent-state hook idle",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "python3 $HOME/repos/dotfiles/dotfiles/agents/hooks/no-comment-guard.py",
             "timeout": 5
           }
         ]
@@ -171,6 +194,11 @@
             "type": "command",
             "command": "bash $HOME/repos/dotfiles/dotfiles/bin/agent-state hook done",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "python3 $HOME/repos/dotfiles/dotfiles/agents/hooks/no-comment-guard.py --allow-single-line --no-azdo-refs",
+            "timeout": 30
           }
         ]
       }

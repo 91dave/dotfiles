@@ -24,6 +24,7 @@ MAX_DESC_CHARS=1024
 # agent's output so CLAUDE.md and AGENTS.md can diverge. Add a line per heading.
 CLAUDE_EXCLUDES=(
     "### Web CLI (\`web\`)"   # Claude Code has built-in web search/fetch tools
+    "### File Writes"         # no-comment-guard.py's SessionStart hook states the rule for the CLAUDE_SHELL_WRITES mode
 )
 AGENTS_EXCLUDES=()
 

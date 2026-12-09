@@ -137,9 +137,13 @@ SHELL_WRITES_A_FILE='(^|[^=<>!-])>>?[[:space:]]*[^[:space:];|&>]|([|&;(][[:space
 EDITS_A_FILE_IN_PLACE='([|&;(][[:space:]]*|^)(sed|perl|awk)[[:space:]]([^;|]*[[:space:]])?-([a-zA-Z]*i([[:space:]]|$|\.)|-in-place)'
 RUNS_AN_INLINE_SCRIPT='([|&;(][[:space:]]*|^)(python3?|node|ruby|perl)([[:space:]]|$)'
 
-if [[ "$WRITES_LEFT_AFTER_DISCOUNTING_DISPOSABLE_TARGETS" =~ $SHELL_WRITES_A_FILE ]] \
+SHELL_WRITES_ARE_CHECKED_AFTERWARDS_BY_THE_COMMENT_GUARD=0
+[[ ${CLAUDE_SHELL_WRITES:-block} == check ]] && SHELL_WRITES_ARE_CHECKED_AFTERWARDS_BY_THE_COMMENT_GUARD=1
+
+if [[ $SHELL_WRITES_ARE_CHECKED_AFTERWARDS_BY_THE_COMMENT_GUARD == 0 ]] && {
+  [[ "$WRITES_LEFT_AFTER_DISCOUNTING_DISPOSABLE_TARGETS" =~ $SHELL_WRITES_A_FILE ]] \
   || [[ "$NORMALISED" =~ $EDITS_A_FILE_IN_PLACE ]] \
-  || { [[ "$NORMALISED" =~ $RUNS_AN_INLINE_SCRIPT ]] && inline_script_writes_outside_tmp; }; then
+  || { [[ "$NORMALISED" =~ $RUNS_AN_INLINE_SCRIPT ]] && inline_script_writes_outside_tmp; }; }; then
   echo "REJECTED: Change files with the Write, Edit or MultiEdit tools, not shell redirection, 'sed -i' or an inline script - those route around the PreToolUse hooks that inspect what is being written. Writing under /tmp (including the scratchpad, a variable assigned a /tmp path, or a relative path after 'cd /tmp/...') and to /dev/null is still fine." >&2
   exit 2
 fi

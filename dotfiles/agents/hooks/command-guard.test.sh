@@ -9,7 +9,7 @@ PASS=0
 FAIL=0
 
 guard() {  # guard <command> [cwd]
-    jq -n --arg c "$1" --arg d "${2:-/mnt/c/Code/repo}" '{tool_input: {command: $c}, cwd: $d}' | bash "$SUT" 2>&1
+    jq -n --arg c "$1" --arg d "${2:-/mnt/c/Code/repo}" '{tool_input: {command: $c}, cwd: $d}' | CLAUDE_SHELL_WRITES="${MODE:-block}" bash "$SUT" 2>&1
     echo "exit=$?"
 }
 
@@ -114,6 +114,17 @@ echo "reads that look like writes"
 allowed "sed -n on a -ci file" "sed -n 1,200p .github/workflows/iac-ci.yml | rg -n 'run:'"
 allowed "sed print" "sed -n 20,29p content/_index.md"
 allowed "comparison in test" "[ \$a -gt 1 ] && echo ok"
+
+echo "check mode lets shell writes through to the comment guard"
+MODE=check
+allowed "redirect into repo" "echo x > src/file.cs"
+allowed "heredoc into repo" $'cat > src/x.py <<\'EOF\'\nx = 1\nEOF'
+allowed "sed -i" "sed -i 's/a/b/' src/file.cs"
+allowed "python edits repo file" $'python3 - <<\'EOF\'\nopen("src/x.py","w").write("")\nEOF'
+blocked "other rules still apply" "$GREP" "echo x > out.txt; grep foo out.txt"
+MODE=nonsense
+blocked "unknown mode falls back to blocking" "$WRITE" "echo x > src/file.cs"
+unset MODE
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]]

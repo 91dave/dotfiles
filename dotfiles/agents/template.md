@@ -26,9 +26,12 @@ You are a model running in {{HARNESS}}. You are running under WSL on a windows s
 
 These are enforced by your harness, don't try to work around them
 
-- Always use your built-in tools for file writes and edits
 - NEVER use comments of more than one line
 - Commit message bodies are 2 lines max
+
+### File Writes
+
+- Always use your built-in tools for file writes and edits
 
 ## Additional Tools
 
