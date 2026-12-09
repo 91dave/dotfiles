@@ -1,0 +1,25 @@
+#!/bin/bash
+# Installed root-owned to /usr/local/sbin; sudoers allows it without a password because it can only remove approval.
+set -euo pipefail
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+GRANTS_DIR=/etc/claude-grants
+[[ $EUID -ne 0 && -n ${CLAUDE_GRANTS_DIR:-} ]] && GRANTS_DIR=$CLAUDE_GRANTS_DIR
+
+fail() { echo "claude-grant-revoke: $1" >&2; exit 1; }
+
+if [[ $# -eq 1 && $1 == --all ]]; then
+    rm -f "$GRANTS_DIR"/push-* "$GRANTS_DIR"/hooks-*
+    exit 0
+fi
+
+[[ $# -eq 3 ]] || fail "usage: claude-grant-revoke <push|hooks> <global|sha256 key> <once|always|all> | --all"
+kind=$1 key=$2 mode=$3
+
+[[ $kind == push || $kind == hooks ]] || fail "kind must be push or hooks"
+[[ $key =~ ^(global|[0-9a-f]{64})$ ]] || fail "key must be global or a sha256 hex digest"
+case $mode in
+    once | always) rm -f "$GRANTS_DIR/$kind-$key.$mode" ;;
+    all) rm -f "$GRANTS_DIR/$kind-$key.once" "$GRANTS_DIR/$kind-$key.always" ;;
+    *) fail "mode must be once, always or all" ;;
+esac

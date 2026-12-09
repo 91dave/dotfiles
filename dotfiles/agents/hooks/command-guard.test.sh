@@ -8,6 +8,11 @@ SUT="$SELF_DIR/command-guard.sh"
 PASS=0
 FAIL=0
 
+NO_SUDO=$(mktemp -d)
+printf '#!/bin/bash\nexit 1\n' >"$NO_SUDO/sudo"
+chmod +x "$NO_SUDO/sudo"
+export PATH="$NO_SUDO:$PATH"
+
 guard() {  # guard <command> [cwd]
     jq -n --arg c "$1" --arg d "${2:-/mnt/c/Code/repo}" '{tool_input: {command: $c}, cwd: $d}' | CLAUDE_SHELL_WRITES="${MODE:-block}" bash "$SUT" 2>&1
     echo "exit=$?"
@@ -114,6 +119,38 @@ echo "reads that look like writes"
 allowed "sed -n on a -ci file" "sed -n 1,200p .github/workflows/iac-ci.yml | rg -n 'run:'"
 allowed "sed print" "sed -n 20,29p content/_index.md"
 allowed "comparison in test" "[ \$a -gt 1 ] && echo ok"
+
+source "$SELF_DIR/grants.sh"
+PROTECTED="is protected"
+if grants_dir_trusted "$GRANTS_DIR" && hooks_grant_active "$GRANTS_DIR"; then
+    echo "  (a hooks grant is active, so tamper denial cases are skipped)"
+else
+    echo "tamper guard"
+    blocked "redirect into hooks dir" "$PROTECTED" "echo x > dotfiles/agents/hooks/x.sh"
+    blocked "sed -i on a hook by name" "$PROTECTED" "sed -i 's/ask/allow/' command-guard.sh"
+    blocked "cp over grants.sh" "$PROTECTED" "cp /tmp/evil.sh ~/repos/dotfiles/dotfiles/agents/hooks/grants.sh"
+    blocked "rm grant CLI" "$PROTECTED" "rm ~/.local/bin/grant"
+    blocked "append to tmux.conf" "$PROTECTED" "echo 'bind P run x' >> ~/.tmux.conf"
+    blocked "inline python edits root helper source" "$PROTECTED" $'python3 - <<\'EOF\'\nopen("dotfiles/sudo/claude-grant","w")\nEOF'
+    blocked "git checkout a hook" "$PROTECTED" "git checkout HEAD~1 -- dotfiles/agents/hooks/command-guard.sh"
+    blocked "write while inside hooks dir" "$PROTECTED" "echo x > notes.sh" "$SELF_DIR"
+    MODE=check
+    blocked "check mode still protects hooks" "$PROTECTED" "echo x > dotfiles/agents/hooks/x.sh"
+    unset MODE
+fi
+allowed "run hook tests" "bash dotfiles/agents/hooks/grants.test.sh 2>&1 | tail -3"
+allowed "read a hook" "cat dotfiles/agents/hooks/command-guard.sh"
+allowed "read a hook into tmp" "cat dotfiles/agents/hooks/command-guard.sh > /tmp/copy.sh"
+allowed "stage hooks" "git add dotfiles/agents/hooks/command-guard.sh"
+allowed "run a hook test from the hooks dir" "python3 test_shell_write_check.py" "$SELF_DIR"
+
+echo "push grants"
+if grants_dir_trusted "$GRANTS_DIR" && ls "$GRANTS_DIR"/push-global.* >/dev/null 2>&1; then
+    echo "  (a global push grant is active, so push ask cases are skipped)"
+else
+    expect "push outside any repo asks" '"permissionDecision": "ask"' "git -C /nonexistent push" "/nonexistent"
+    expect "two pushes in one command ask" '"permissionDecision": "ask"' "git push && git push origin other"
+fi
 
 echo "check mode lets shell writes through to the comment guard"
 MODE=check

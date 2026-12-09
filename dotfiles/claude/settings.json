@@ -34,8 +34,6 @@
       "Bash(echo:*)"
     ],
     "ask": [
-      "Bash(git push:*)",
-      "Bash(git.exe push:*)",
       "Bash(bash -c:*)",
       "Bash(sh -c:*)",
       "Bash(eval:*)",
@@ -123,6 +121,17 @@
             "command": "python3 $HOME/repos/dotfiles/dotfiles/agents/hooks/no-comment-guard.py --allow-single-line --no-azdo-refs",
             "timeout": 10,
             "statusMessage": "Checking for Claude-authored comments"
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash $HOME/repos/dotfiles/dotfiles/agents/hooks/tamper-guard.sh",
+            "timeout": 10,
+            "statusMessage": "Protecting hooks and grant tooling"
           }
         ]
       },

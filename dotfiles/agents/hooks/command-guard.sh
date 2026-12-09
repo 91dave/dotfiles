@@ -6,6 +6,10 @@ COMMAND=$(jq -r '.tool_input.command // empty' <<<"$INPUT" 2>/dev/null)
 [[ -z "$COMMAND" ]] && exit 0
 CWD=$(jq -r '.cwd // empty' <<<"$INPUT" 2>/dev/null)
 
+SELF_DIR="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)"
+DOTFILES_ROOT="$(cd "$SELF_DIR/../../.." && pwd)"
+source "$SELF_DIR/grants.sh"
+
 drop_heredoc_bodies_they_are_file_content_not_commands() {
   awk '
     in_body { if ($0 == terminator) in_body = 0; next }
@@ -137,6 +141,23 @@ SHELL_WRITES_A_FILE='(^|[^=<>!-])>>?[[:space:]]*[^[:space:];|&>]|([|&;(][[:space
 EDITS_A_FILE_IN_PLACE='([|&;(][[:space:]]*|^)(sed|perl|awk)[[:space:]]([^;|]*[[:space:]])?-([a-zA-Z]*i([[:space:]]|$|\.)|-in-place)'
 RUNS_AN_INLINE_SCRIPT='([|&;(][[:space:]]*|^)(python3?|node|ruby|perl)([[:space:]]|$)'
 
+CHANGES_FILES='([|&;(][[:space:]]*|^)(cp|mv|rm|ln|install|truncate|chmod|chown|touch|dd|rsync|patch|unlink|git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+(checkout|restore|apply|mv|rm|stash|reset))([[:space:]]|$)'
+RUNS_INLINE_INTERPRETER_CODE='([|&;(][[:space:]]*|^)(python3?|node|ruby|perl)[[:space:]]+(-[ce]([[:space:]]|$)|-([[:space:]]|;|$)|<<)'
+
+command_changes_files() {
+  [[ "$WRITES_LEFT_AFTER_DISCOUNTING_DISPOSABLE_TARGETS" =~ $SHELL_WRITES_A_FILE ]] \
+    || [[ "$NORMALISED" =~ $EDITS_A_FILE_IN_PLACE ]] \
+    || [[ "$WITHOUT_QUOTED_STRINGS" =~ $CHANGES_FILES ]] \
+    || [[ "$NORMALISED" =~ $RUNS_INLINE_INTERPRETER_CODE ]]
+}
+
+hook_edits_granted() { grants_dir_trusted "$GRANTS_DIR" && hooks_grant_active "$GRANTS_DIR"; }
+
+if command_changes_files && command_touches_protected "$DOTFILES_ROOT" "$CWD" "$COMMAND" && ! hook_edits_granted; then
+  echo "REJECTED: This command looks like it changes a file that is protected: hook scripts, the grant tooling (bin/grant, dotfiles/sudo) and tmux.conf can only be changed by an agent while the user has granted hook edits. Do not try another route to change it. Ask the user to run 'grant hooks' (lasts until the next git commit) or 'grant hooks always', then retry. Reading these files, or copying them to /tmp, is fine." >&2
+  exit 2
+fi
+
 SHELL_WRITES_ARE_CHECKED_AFTERWARDS_BY_THE_COMMENT_GUARD=0
 [[ ${CLAUDE_SHELL_WRITES:-block} == check ]] && SHELL_WRITES_ARE_CHECKED_AFTERWARDS_BY_THE_COMMENT_GUARD=1
 
@@ -154,8 +175,37 @@ MERGES_A_PULL_REQUEST="${ANYWHERE_A_WORD_CAN_START}gh(\.exe)?[[:space:]]+pr[[:sp
 
 WITHOUT_LOCAL_STASH_PUSH=$(printf '%s' "$NORMALISED" | sed -E 's/stash[[:space:]]+push/stash/g')
 
+COMMITS_WITH_GIT="${ANYWHERE_A_WORD_CAN_START}git(\.exe)?[[:space:]]([^|&;]*[[:space:]])?commit([[:space:]]|;|$)"
+
+if [[ "$NORMALISED" =~ $COMMITS_WITH_GIT ]] && grants_dir_trusted "$GRANTS_DIR"; then
+  consume_hooks_once "$GRANTS_DIR" "${GRANT_REVOKE[@]}"
+fi
+
+repo_being_pushed() {
+  local dir=$CWD
+  local cd_target='(^|[|&;(][[:space:]]*)cd[[:space:]]+([^[:space:];|&)]+)'
+  local git_dash_c="git(\.exe)?[[:space:]]+-C[[:space:]]+([^[:space:];|&)]+)[^;|&]*push"
+  [[ $NORMALISED =~ $cd_target ]] && dir=${BASH_REMATCH[2]}
+  [[ $NORMALISED =~ $git_dash_c ]] && dir=${BASH_REMATCH[2]}
+  dir=${dir//[\"\']/}
+  dir=${dir/#\~/$HOME}
+  [[ $dir == /* ]] || dir=$CWD/$dir
+  git -C "$dir" rev-parse --show-toplevel 2>/dev/null
+}
+
+pre_approved_push() {
+  [[ $(count_matches "$WITHOUT_LOCAL_STASH_PUSH" "$PUSHES_WITH_GIT") == 1 ]] || return 1
+  [[ "$NORMALISED" =~ $MERGES_A_PULL_REQUEST ]] && return 1
+  grants_dir_trusted "$GRANTS_DIR" || return 1
+  push_grant_decision "$GRANTS_DIR" "$(repo_being_pushed)" "${GRANT_REVOKE[@]}"
+}
+
 if [[ "$WITHOUT_LOCAL_STASH_PUSH" =~ $PUSHES_WITH_GIT ]] || [[ "$NORMALISED" =~ $MERGES_A_PULL_REQUEST ]]; then
-  jq -n '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: "Outward-facing git push or gh pr merge: needs approval regardless of how it is spelled"}}'
+  if APPROVAL=$(pre_approved_push); then
+    jq -n --arg reason "$APPROVAL" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: $reason}}'
+    exit 0
+  fi
+  jq -n '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: "Outward-facing git push or gh pr merge: needs approval regardless of how it is spelled. Pre-approve pushes with grant push (tmux prefix+P)"}}'
   exit 0
 fi
 

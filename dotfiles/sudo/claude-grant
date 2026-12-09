@@ -1,0 +1,30 @@
+#!/bin/bash
+# Installed root-owned to /usr/local/sbin by install-grants.sh; sudoers requires a password on every run.
+set -euo pipefail
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+GRANTS_DIR=/etc/claude-grants
+[[ $EUID -ne 0 && -n ${CLAUDE_GRANTS_DIR:-} ]] && GRANTS_DIR=$CLAUDE_GRANTS_DIR
+
+fail() { echo "claude-grant: $1" >&2; exit 1; }
+
+[[ $# -eq 3 ]] || fail "usage: claude-grant <push|hooks> <global|/abs/repo/path> <once|always>"
+kind=$1 scope=$2 mode=$3
+
+[[ $kind == push || $kind == hooks ]] || fail "kind must be push or hooks"
+[[ $mode == once || $mode == always ]] || fail "mode must be once or always"
+[[ $kind == hooks && $scope != global ]] && fail "hooks grants are global only"
+if [[ $scope != global ]]; then
+    [[ $scope == /* && $scope != *$'\n'* ]] || fail "scope must be global or an absolute repo path"
+    key=$(printf '%s' "$scope" | sha256sum | cut -c1-64)
+else
+    key=global
+fi
+
+umask 022
+mkdir -p "$GRANTS_DIR"
+staging=$(mktemp "$GRANTS_DIR/.staging.XXXXXX")
+printf '%s\n' "$scope" >"$staging"
+chmod 0644 "$staging"
+mv -f "$staging" "$GRANTS_DIR/$kind-$key.$mode"
+echo "Granted $kind ($mode) for $scope"
