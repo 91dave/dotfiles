@@ -95,8 +95,9 @@ They are Claude Code hooks; pi does not run them.
 
 | Hook | Tool | Guards against |
 |------|------|----------------|
-| `command-guard.sh` | `Bash` | `grep`, `find`, `docker`, `dotnet` and `pwsh` where a WSL-specific replacement is wanted, `rg -rn` (`-r` means `--replace`), `git commit` and `git push` chained in one command, unbounded `jest` runs that exhaust the VM, and any `git push` or `gh pr merge` running without approval |
+| `command-guard.sh` | `Bash` | `grep`, `find`, `docker`, `dotnet` and `pwsh` where a WSL-specific replacement is wanted, `rg -rn` (`-r` means `--replace`), `git commit` and `git push` chained in one command, unbounded `jest` runs that exhaust the VM, any `git push` or `gh pr merge` running without approval (unless a push grant applies), and shell changes to protected files |
 | `no-comment-guard.py` | `Write`, `Edit`, `MultiEdit`, `Bash`, plus `Stop` and `SessionStart` | Claude-authored code comments. A copy of the shared guard in `docs-claude-helpers`, extended to check shell writes (see below) |
+| `tamper-guard.sh` | `Write`, `Edit`, `MultiEdit`, `NotebookEdit` | Changes to the hook scripts, the grant tooling and `tmux.conf` without a hooks grant (see below) |
 | `askuserquestion-preview-guard.sh` | `AskUserQuestion` | `preview` on an option, which swaps the free-text row for a notes field and stops the user answering in their own words |
 
 `command-guard.sh` reads its patterns from the `RULES` array: a regex and the rejection
@@ -111,6 +112,50 @@ start of a command and misses `git -C <dir> push`, `git -c k=v push`, `env git p
 chained forms; the hook matches `push` anywhere after `git`. `git stash push` is local and
 is let through. `gh pr create` is let through too: the push is the review gate, so opening a
 PR for already-pushed changes needs no further approval.
+
+### Push and hook-edit grants
+
+Agent `git push` calls ask for approval unless you have pre-approved them. Grants are
+created with `grant`, or with `prefix P` in tmux, which opens a menu for the current pane's
+repo. The mode defaults to `once`.
+
+| Command | Grants |
+|---|---|
+| `grant push [once] [path]` | This repo's next push. Used up when the gate allows it |
+| `grant push always [path]` | Every push from this repo until revoked |
+| `grant push [once\|always] --global` | The next push, or every push, from any repo |
+| `grant hooks [once\|always]` | Agent edits to protected files, until the next `git commit` or until revoked |
+| `grant revoke [--global\|--all\|hooks\|path]` | Withdraws grants. No password needed |
+| `grant status` | Lists active grants |
+
+Agents cannot forge a grant or restore a used one:
+
+- Grants are files in `/etc/claude-grants`, which is owned by root. `command-guard.sh` and
+  `tamper-guard.sh` only trust that directory when it is root-owned with mode 755, and its
+  path is fixed in `grants.sh`, not read from the environment.
+- Granting goes through `/usr/local/sbin/claude-grant`, which sudoers requires a password for
+  on every run (`timestamp_timeout=0`). So neither an agent's shell (no terminal) nor
+  `tmux send-keys` into a pane where you recently used sudo can create one.
+- Using up a one-off grant goes through `/usr/local/sbin/claude-grant-revoke`, which runs
+  without a password because it can only delete. An agent calling it only removes approval.
+- The `git push` ask rules are gone from `settings.json`, because a hook's `allow` cannot
+  override an ask rule. The hook is now the only gate. It asks unless a grant applies, and it
+  also asks when a command contains more than one push, or `gh pr merge`.
+
+`tamper-guard.sh` (for Write/Edit) and `command-guard.sh` (for Bash) block agent changes to
+`dotfiles/agents/hooks/`, `dotfiles/sudo/`, `dotfiles/bin/grant` and `tmux.conf` unless a hooks
+grant is active. The Bash check matches on the command text, so it stops ordinary edits but
+not deliberately disguised ones. `settings.json` is not protected, so an agent that removed the
+hook entries would disable the gate.
+
+One-time setup, after reviewing the helpers in `dotfiles/sudo/`:
+
+```bash
+sudo ~/repos/dotfiles/dotfiles/sudo/install-grants.sh            # --uninstall to remove
+```
+
+The installer copies the helpers root-owned rather than linking them, so editing the repo does
+not change what runs as root. Re-run it after changing them.
 
 ### Shell writes: block or check
 

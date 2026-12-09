@@ -16,6 +16,7 @@ by `install.sh`. Prefix is `Ctrl+w`, not the default `Ctrl+b`.
 | `prefix s` | Session picker: `tmux-sessions` in a popup, replacing the built-in `choose-tree` |
 | `prefix w` | Window picker: `tmux-windows` in a popup, for the current session only |
 | `prefix Space` | Combined picker: `tmux-pick` lists agents, then sessions, then the windows in this session when there is more than one. Replaces the built-in `next-layout` |
+| `prefix P` | Grants: `grant --popup` for the current pane's repo, to pre-approve git pushes or hook edits for agents (see [agents](agents.md#push-and-hook-edit-grants)) |
 | `prefix Ctrl+w` | The built-in `choose-tree -Zw` window picker. Replaces `send-prefix`, so a literal `Ctrl+w` can no longer be sent through |
 
 ## Session helpers
