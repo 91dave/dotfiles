@@ -4,15 +4,15 @@
 [includeIf "gitdir:/mnt/c/"]
 	path = ~/.gitconfig-windows
 [credential]
-	helper = /mnt/c/Program\\ Files/Git/mingw64/bin/git-credential-manager.exe
+	helper = !git.exe credential-manager
 [credential "https://dev.azure.com"]
 	usehttppath = true
 [credential "https://github.com"]
-	helper = 
-	helper = !/home/dave/.local/bin/gh auth git-credential
+	helper =
+	helper = !gh auth git-credential
 [credential "https://gist.github.com"]
-	helper = 
-	helper = !/home/dave/.local/bin/gh auth git-credential
+	helper =
+	helper = !gh auth git-credential
 [core]
 	hooksPath = /home/dave/.git-hooks
 [hooks]
