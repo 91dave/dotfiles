@@ -66,6 +66,7 @@ done < <(find "$DF/pi" -type f -print0)
 
 echo "claude settings (leaves include/rules/skills/CLAUDE.md untouched)..."
 link claude/settings.json "$HOME/.claude/settings.json"
+link claude/statusline-detailed.sh "$HOME/.claude/statusline-detailed.sh"
 
 echo "Building agent instruction files + skills..."
 bash "$DF/agents/sync-agents.sh"
@@ -93,7 +94,17 @@ fi
 PLAYWRIGHT_VERSION=1.65.2
 PLAYWRIGHT_HOME="$HOME/.local/lib/playwright"
 echo "playwright $PLAYWRIGHT_VERSION + chromium ($PLAYWRIGHT_HOME)..."
-if npm install --silent --no-fund --no-audit --prefix "$PLAYWRIGHT_HOME" "playwright@$PLAYWRIGHT_VERSION" \
+NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+if [ -s "$NVM_DIR/nvm.sh" ]; then
+    set +u
+    . "$NVM_DIR/nvm.sh"
+    nvm use --silent default >/dev/null
+    set -u
+fi
+LINUX_NPM="$(command -v npm || true)"
+if [ -z "$LINUX_NPM" ] || [[ "$LINUX_NPM" == /mnt/* ]]; then
+    echo "  skip (no Linux npm; install Node 22 via nvm and re-run ./install.sh)"
+elif npm install --silent --no-fund --no-audit --prefix "$PLAYWRIGHT_HOME" "playwright@$PLAYWRIGHT_VERSION" \
     && PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_HOME/browsers" "$PLAYWRIGHT_HOME/node_modules/.bin/playwright" install chromium \
     | sed 's/^/  /'; then
     :
