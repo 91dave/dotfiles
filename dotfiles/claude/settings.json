@@ -168,7 +168,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{ echo \"[$(date)] Claude Code Session Startup\"; cd /mnt/c/Code/_docs/docs-claude-helpers && git.exe pull --rebase --ff-only && $HOME/repos/dotfiles/dotfiles/agents/sync-agents.sh ; echo \"[$(date)] done\"; } > /tmp/claude-session-start.log 2>&1 < /dev/null &",
+            "command": "{ echo \"[$(date)] Claude Code Session Startup\"; cd $HOME/repos/docs-claude-helpers && git pull --rebase --ff-only && $HOME/repos/dotfiles/dotfiles/agents/sync-agents.sh ; echo \"[$(date)] done\"; } > /tmp/claude-session-start.log 2>&1 < /dev/null &",
             "timeout": 120,
             "statusMessage": "Starting background sync of docs-claude-helpers"
           },

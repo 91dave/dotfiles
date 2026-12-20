@@ -9,7 +9,7 @@
   "hideThinkingBlock": true,
   "packages": [],
   "agentDirs": [
-    "/mnt/c/Code/_docs/docs-claude-helpers/agents"
+    "/home/dave/repos/docs-claude-helpers/agents"
   ],
   "enableSkillCommands": true,
   "permissionGate": [

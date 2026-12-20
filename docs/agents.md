@@ -82,9 +82,9 @@ Headings match the whole line exactly, `#` count included. Flags can repeat and 
 One value at the top of `sync-agents.sh` is hard-coded to this machine and must be
 updated on a fresh install:
 
-- **`CLAUDE_ORG_REPO`** — the local path of your `docs-claude-helpers` clone
-  (e.g. `/mnt/c/Code/_docs/docs-claude-helpers`). Provides `CLAUDE-template.md` and the
-  work skills.
+- **`CLAUDE_ORG_REPO`** — the local path of your `docs-claude-helpers` clone, defaulting
+  to `$HOME/repos/docs-claude-helpers` (override via the environment variable). Provides
+  `CLAUDE-template.md` and the work skills. The Claude `SessionStart` hook pulls the same path.
 
 ## Hooks
 

@@ -40,7 +40,7 @@ This also rebuilds Claude's `CLAUDE.md` and re-links skills. Full details in
 One value in `settings.json` is hard-coded to this machine and will need updating on a
 fresh install:
 
-- **`agentDirs`** — points to `/mnt/c/Code/_docs/docs-claude-helpers/agents` (work
+- **`agentDirs`** — points to `/home/dave/repos/docs-claude-helpers/agents` (work
   subagent definitions). Update to match your local `docs-claude-helpers` clone.
 
 `skills` is left empty: pi auto-scans `~/.pi/agent/skills/`, which `sync-agents.sh`

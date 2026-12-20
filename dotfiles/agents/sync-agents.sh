@@ -7,7 +7,7 @@
 set -euo pipefail
 
 # Path to the shared work helpers repo (provides CLAUDE-template.md and the work skills).
-CLAUDE_ORG_REPO="/mnt/c/Code/_docs/docs-claude-helpers"
+CLAUDE_ORG_REPO="${CLAUDE_ORG_REPO:-$HOME/repos/docs-claude-helpers}"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 TEMPLATE="$SCRIPT_DIR/template.md"
