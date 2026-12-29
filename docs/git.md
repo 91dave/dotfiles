@@ -270,7 +270,8 @@ REPOS_STATUS_JOBS=24 repos status # more concurrency
 ```
 
 **Shows:**
-- Repos not on main/master branch
+- Repos not on main/master branch, with the branch's PR: `#46` when open, otherwise `#46 merged` or `#46 closed`. An open PR wins over older ones. Needs `gh`; if GitHub cannot be reached the status still prints, with a warning.
+- `💻` after a branch that does not exist on the remote (never pushed, or deleted there). Checks the remote, falling back to local tracking refs when it is unreachable.
 - Repos with uncommitted changes (on main they get their own section; off main the branch line gets a `📝 N file(s)` marker, which is why `repos clear` kept it)
 - With `--all`, repos with merged branches that can be cleared (each branch needs a `git cherry`, so it is opt-in). Pairs with `repos clear --all`.
 - Merge status indicators for branches (uses `git cherry` for accurate squash/rebase merge detection)
@@ -281,8 +282,8 @@ REPOS_STATUS_JOBS=24 repos status # more concurrency
 
 🌿 Not on main (3):
    📁 myapp (feature-branch) ✅ merged
-   📁 scratch (work/tweak) ✅ merged 📝 1 file(s)
-   📁 another-project (hotfix) ⚠️ 3 unmerged commit(s)
+   📁 scratch (work/tweak #12 merged) 💻 ✅ merged 📝 1 file(s)
+   📁 another-project (hotfix #46) ⚠️ 3 unmerged commit(s)
 
 📝 Uncommitted changes (1):
    📁 work-in-progress (main, 3 file(s))

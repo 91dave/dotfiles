@@ -711,9 +711,35 @@ _repos_reset() {
     _repos_fetch; echo ""; _repos_clear; echo ""; _repos_status
 }
 
+# Ask the remote directly, as repos fetch leaves other branches' tracking refs stale; fall back to them offline
+_repos_branch_on_remote() {
+    local repo_path="$1" branch="$2" rc
+    GIT_TERMINAL_PROMPT=0 timeout 10 git -C "$repo_path" ls-remote --exit-code origin "refs/heads/$branch" \
+        </dev/null >/dev/null 2>&1
+    rc=$?
+    [[ "$rc" -eq 0 ]] && return 0
+    [[ "$rc" -eq 2 ]] && return 1
+    _repos_git </dev/null show-ref --verify --quiet "refs/remotes/origin/$branch" 2>/dev/null
+}
+
+# Print the open (else latest) PR for a branch as JSON, or null; fails when GitHub cannot be queried
+_repos_branch_pr() {
+    local repo_path="$1" branch="$2" url id prs
+    url=$(git -C "$repo_path" </dev/null config --get remote.origin.url 2>/dev/null)
+    if [[ -z "$branch" || "$url" != *github.com[:/]* ]] || ! command -v gh >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+        echo null
+        return 0
+    fi
+    id=$(_repos_owner_repo "$url")
+    prs=$(timeout 10 gh pr list -R "$id" --head "$branch" --state all \
+        --json number,state,url,isCrossRepository </dev/null 2>/dev/null) || { echo null; return 1; }
+    jq -c 'map(select(.isCrossRepository | not)) | sort_by(.state == "OPEN", .number) | last
+        | if . then {number, state, url} else null end' <<< "$prs"
+}
+
 _repos_wip_record() {
     local records_file="$1" repo_name="$2" repo_rel="$3" root="$4" repo_path="$5" branch="$6" \
-          default_branch="$7" dirty_count="$8" unmerged="$9" merged="${10}"
+          default_branch="$7" dirty_count="$8" unmerged="$9" merged="${10}" pr="${11}"
     command -v jq >/dev/null 2>&1 || return 0
 
     local commits_raw=""
@@ -736,6 +762,7 @@ _repos_wip_record() {
         --argjson dirty "$dirty_count" \
         --argjson unmerged "$unmerged" \
         --arg merged "$merged" \
+        --argjson pr "$pr" \
         --arg last "$last_activity" \
         --arg commits "$commits_raw" \
         --arg changed "$changed_raw" \
@@ -746,6 +773,7 @@ _repos_wip_record() {
             abs_path: $abs_path,
             branch: $branch,
             default_branch: $default,
+            pr: $pr,
             merged: ($merged == "true"),
             dirty_files: $dirty,
             unmerged_commits: $unmerged,
@@ -772,7 +800,7 @@ _repos_status_worker() {
     local dirty_count=0
     [[ -n "$is_dirty" ]] && dirty_count=$(echo "$is_dirty" | wc -l | tr -d ' ')
 
-    local is_wip=false unmerged=0 merged=false
+    local is_wip=false unmerged=0 merged=false pr=null
     if [[ "$current_branch" != "$default_branch" ]]; then
         is_wip=true
         # git cherry detects squash/rebase-merged commits
@@ -780,11 +808,16 @@ _repos_status_worker() {
         unmerged=$(echo "$cherry" | grep -c '^+' || true)
         local dirty_note=""
         [[ "$dirty_count" -gt 0 ]] && dirty_note=" 📝 $dirty_count file(s)"
+        pr=$(_repos_branch_pr "$repo_path" "$current_branch") || printf 'PRFAIL\t%s\n' "$label" >> "$out.cat"
+        local branch_label="${current_branch:-detached HEAD}"
+        [[ "$pr" != null ]] && branch_label+=$(jq -r '" #\(.number)" + if .state == "OPEN" then "" else " " + (.state | ascii_downcase) end' <<< "$pr")
+        local remote_note=""
+        [[ -n "$current_branch" ]] && ! _repos_branch_on_remote "$repo_path" "$current_branch" && remote_note=" 💻"
         if [[ "$unmerged" -eq 0 ]]; then
             merged=true
-            printf 'OFF\t📁 %s (%s) ✅ merged%s\n' "$label" "${current_branch:-detached HEAD}" "$dirty_note" >> "$out.cat"
+            printf 'OFF\t📁 %s (%s)%s ✅ merged%s\n' "$label" "$branch_label" "$remote_note" "$dirty_note" >> "$out.cat"
         else
-            printf 'OFF\t📁 %s (%s) ⚠️  %s unmerged commit(s)%s\n' "$label" "${current_branch:-detached HEAD}" "$unmerged" "$dirty_note" >> "$out.cat"
+            printf 'OFF\t📁 %s (%s)%s ⚠️ %s unmerged commit(s)%s\n' "$label" "$branch_label" "$remote_note" "$unmerged" "$dirty_note" >> "$out.cat"
         fi
     fi
 
@@ -794,7 +827,7 @@ _repos_status_worker() {
     fi
 
     [[ "$is_wip" == true ]] && _repos_wip_record "$out.json" "$repo_name" "$repo" "$root" "$repo_path" \
-        "$current_branch" "$default_branch" "$dirty_count" "$unmerged" "$merged"
+        "$current_branch" "$default_branch" "$dirty_count" "$unmerged" "$merged" "$pr"
 
     if [[ "$all" == true ]]; then
         local branches=$(_repos_git </dev/null branch 2>/dev/null | grep -v -E '^\*|^\s*(main|master)\s*$' | sed 's/^[ \t]*//')
@@ -844,6 +877,9 @@ _repos_status() {
     mapfile -t off_main   < <(printf '%s\n' "$all_cat" | awk -F'\t' '$1=="OFF"{print $2}'    | sort)
     mapfile -t dirty      < <(printf '%s\n' "$all_cat" | awk -F'\t' '$1=="DIRTY"{print $2}'  | sort)
     mapfile -t has_merged < <(printf '%s\n' "$all_cat" | awk -F'\t' '$1=="MERGED"{print $2}' | sort)
+
+    local pr_failures=$(grep -c '^PRFAIL' <<< "$all_cat")
+    [[ "$pr_failures" -gt 0 ]] && echo "⚠️ PR lookup failed for $pr_failures repo(s); check 'gh auth status'"
 
     if [[ ${#off_main[@]} -gt 0 ]]; then
         echo "🌿 Not on main (${#off_main[@]}):"

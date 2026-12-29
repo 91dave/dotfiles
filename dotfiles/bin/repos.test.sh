@@ -200,6 +200,71 @@ check "status json abs paths" "$REPO_HOME/omega
 $WSL_ROOT/omega" "$(jq -r '.repos[] | select(.name == "omega") | .abs_path' "$REPO_STATUS" | sort)"
 check "status json roots" "$WSL_ROOT" "$(jq -r '.roots.wsl' "$REPO_STATUS")"
 
+# Put a gh on PATH that answers from $WORK/gh-prs.json, or fails when that file is absent
+fake_gh() {
+    mkdir -p "$WORK/bin"
+    cat > "$WORK/bin/gh" <<EOF
+#!/bin/bash
+echo "\$*" >> "$WORK/gh-calls"
+cat "$WORK/gh-prs.json" 2>/dev/null
+EOF
+    chmod +x "$WORK/bin/gh"
+}
+
+# Run status with gh returning the PR list in $1, or failing when it is empty
+status_with_prs() {
+    rm -f "$WORK/gh-prs.json" "$WORK/gh-calls"
+    [[ -n "$1" ]] && echo "$1" > "$WORK/gh-prs.json"
+    PATH="$WORK/bin:$PATH" _repos_dispatch status 2>&1
+}
+pr_in_snapshot() { jq -c '.repos[] | select(.name == "sigma") | .pr' "$REPO_STATUS"; }
+
+fake_gh
+make_repo sigma
+(cd "$REPO_HOME/sigma" && git checkout -q -b work/thing && echo x > x.txt && git add . && git commit -q -m thing)
+git -C "$REPO_HOME/sigma" config remote.origin.url https://github.com/acme/sigma.git
+git config --global "url.$WORK/origin-sigma.git.insteadOf" https://github.com/acme/sigma.git
+
+echo "status shows the open PR for a branch"
+out=$(status_with_prs '[{"number":9,"state":"MERGED","url":"u9","isCrossRepository":false},{"number":7,"state":"OPEN","url":"u7","isCrossRepository":false}]')
+contains "open PR preferred" "sigma (work/thing #7) 💻 ⚠️ 1 unmerged" "$out"
+check "PR in snapshot" '{"number":7,"state":"OPEN","url":"u7"}' "$(pr_in_snapshot)"
+contains "queried by repo and branch" "-R acme/sigma --head work/thing" "$(cat "$WORK/gh-calls")"
+check "only github repos queried" "1" "$(wc -l < "$WORK/gh-calls")"
+
+echo "status labels a PR that is no longer open"
+out=$(status_with_prs '[{"number":3,"state":"MERGED","url":"u3","isCrossRepository":false},{"number":5,"state":"CLOSED","url":"u5","isCrossRepository":false}]')
+contains "latest PR with state" "sigma (work/thing #5 closed)" "$out"
+
+echo "status omits the PR when the branch has none"
+out=$(status_with_prs '[{"number":8,"state":"OPEN","url":"u8","isCrossRepository":true}]')
+contains "fork PR with same branch name ignored" "sigma (work/thing) 💻 ⚠️" "$out"
+check "null in snapshot" "null" "$(pr_in_snapshot)"
+check "no lookup warning" "no" "$([[ "$out" == *"PR lookup failed"* ]] && echo yes || echo no)"
+
+echo "status still reports when the PR lookup fails"
+out=$(status_with_prs "")
+contains "branch reported" "sigma (work/thing) 💻 ⚠️" "$out"
+contains "failure reported" "PR lookup failed for 1 repo(s)" "$out"
+
+echo "status only marks branches missing from the remote"
+git -C "$REPO_HOME/sigma" push -q origin work/thing 2>/dev/null
+out=$(status_with_prs '[]')
+contains "pushed branch unmarked" "sigma (work/thing) ⚠️ 1 unmerged" "$out"
+mv "$WORK/origin-sigma.git" "$WORK/offline-sigma.git"
+out=$(status_with_prs '[]')
+contains "tracking ref used when remote unreachable" "sigma (work/thing) ⚠️ 1 unmerged" "$out"
+mv "$WORK/offline-sigma.git" "$WORK/origin-sigma.git"
+git -C "$WORK/origin-sigma.git" update-ref -d refs/heads/work/thing
+out=$(status_with_prs '[]')
+contains "branch deleted on remote marked despite stale tracking ref" "sigma (work/thing) 💻 ⚠️ 1 unmerged" "$out"
+
+echo "status skips the PR lookup on a detached HEAD"
+git -C "$REPO_HOME/sigma" checkout -q --detach
+out=$(status_with_prs '[]')
+contains "detached reported" "sigma (detached HEAD) ⚠️" "$out"
+check "gh not called" "no" "$([[ -f "$WORK/gh-calls" ]] && echo yes || echo no)"
+
 # Stand-in for git.exe whose first $1 calls lose output to a WSL interop drop, as seen under concurrency
 make_flaky_git_exe() {
     local drops="$1" fake="$WORK/flaky-git.exe"
