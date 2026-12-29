@@ -54,6 +54,7 @@ Comprehensive documentation for all helper functions and aliases is available in
 - `reload` - Reload all dotfiles without restarting shell
 - `repos reset [repo|.]` - Daily refresh (fetch + clear + status), or with a target: discard changes, back to main, pull, delete branch
 - `shell_help` - Shell, history and search helpers
+- `tmm [folder]` - Move the current tmux session to a folder (default: the current one) and rename it to match, or open a new session there when not in tmux ([docs](docs/tmux.md#session-helpers))
 - `todo <cmd>` - Simple todo list (add/done/rm/ls)
 - `tphelp` - Telepresence helpers
 - `tfhelp` - Terraform helpers

@@ -36,6 +36,12 @@ separate Go tool, [91dave/claude-sessions](https://github.com/91dave/claude-sess
 `cc` and `pca` launch Claude Code and pi in a dedicated session named after the current
 folder (`cc-dotfiles`, `pi-dotfiles`), picking the next free name if one is taken.
 
+`tmm [folder]` moves the current session to a folder, `$PWD` by default, and renames it by
+the same rule. A `cc-` or `pi-` prefix is kept; a session with neither takes the bare folder
+name. New windows then open in that folder, and the shell you ran it from moves too, but other
+panes stay where they are. Outside tmux it opens a new session in the folder instead, named
+after it, with `-2`, `-3` and so on added if the name is taken. Tests: `dotfiles/bin/tmm.test.sh`.
+
 `tmux-sessions` previews the whole active window, not just its active pane: one labelled
 block per pane, `*` marking the active one, the visible lines split evenly between them. A
 window with a single pane is shown unlabelled, since the label would say nothing the

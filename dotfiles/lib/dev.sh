@@ -10,6 +10,7 @@ function dev_help() {
     echo "  epoch [timestamp]         Convert Unix timestamp to date"
     echo "  get_nuget_config          Get path to Windows NuGet.Config"
     echo "  push_docker               Build Docker image with NuGet config"
+    echo "  tmm [folder]              Move the tmux session to a folder and rename it, or open one there"
     echo ""
     echo "💡 Aliases:"
     echo "  docker, docker-compose → podman.exe"
@@ -91,6 +92,64 @@ function cc() {
         ((n++))
     done
     tmux new-session -s "$name" claude "$@"
+}
+
+function tmm() {
+    case "${1-.}" in
+        --help|-h)
+            cat <<'USAGE'
+tmm: move the current tmux session to a folder and rename it to match,
+or open a new session there when not in tmux
+
+Usage:
+  tmm            # use the current folder
+  tmm <folder>   # use <folder>; inside tmux, this shell moves too
+  tmm --help
+
+New windows open in the new folder. Other panes stay where they are.
+The name keeps its cc- or pi- prefix and gains -2, -3, ... if already taken.
+USAGE
+            return 0 ;;
+        -*) echo "tmm: unknown option: $1 (try --help)" >&2; return 1 ;;
+    esac
+    (( $# <= 1 )) || { echo "tmm: expected at most one folder (try --help)" >&2; return 1; }
+    [ -d "${1-.}" ] || { echo "tmm: not a folder: $1" >&2; return 1; }
+
+    local id="" current=""
+    local -a server=()
+    if [ -n "${TMUX:-}" ]; then
+        id="\$${TMUX##*,}"
+        server=(-S "${TMUX%%,*}")
+        current="$(tmux "${server[@]}" display-message -p -t "$id:" '#{session_name}' 2>/dev/null)"
+        [ -n "$current" ] || { echo "tmm: tmux session not found" >&2; return 1; }
+    fi
+
+    local dir
+    dir="$(CDPATH= cd -- "${1-.}" && pwd)" || return 1
+
+    local prefix=""
+    case "$current" in
+        cc-*|pi-*) prefix="${current%%-*}-" ;;
+    esac
+    local base="$prefix$(basename "$dir")" n=2
+    base="${base//[.:]/_}"
+    local name="$base"
+    while [ "$name" != "$current" ] && tmux "${server[@]}" has-session -t "=$name" 2>/dev/null; do
+        name="$base-$n"
+        ((n++))
+    done
+
+    if [ -z "$current" ]; then
+        tmux new-session -s "${name//\#/##}" -c "${dir//\#/##}"
+        return
+    fi
+
+    # Only attach-session can change a session's folder, so attach a control client that exits at once.
+    TMUX= tmux "${server[@]}" -C attach-session -E -f ignore-size -t "$id" -c "${dir//\#/##}" </dev/null >/dev/null \
+        || { echo "tmm: could not move session $current" >&2; return 1; }
+    [ "$name" = "$current" ] || tmux "${server[@]}" rename-session -t "$id" "${name//\#/##}" || return 1
+    cd -- "$dir" || return 1
+    echo "$current → $name ($dir)"
 }
 
 alias pcs="pi-sessions"
