@@ -58,6 +58,7 @@ _repos_help() {
     echo "  repos ls [search]   📂 List repos (🔒 readonly, 📝 modified, 🌿 branch)"
     echo "  repos find [search] 🔎 Absolute paths of matching repos (no decoration)"
     echo "  repos status [--all]📍 Report repos not on main/master or with uncommitted changes (--all also lists merged branches to clear)"
+    echo "  repos prs           🔀 List PRs from the last status snapshot (🟢 can merge, 🟡 open, ⚪ draft, 🟣 merged, 🔴 closed)"
     echo "  repos fetch         🔁 Fetch all repos and pull where possible"
     echo "  repos main          🔄 Switch all repos to main/master branch"
     echo "  repos clear [--all] 🗑️  Reset current branch to main and delete it when it holds no unmerged work of yours (--all sweeps every branch)"
@@ -732,9 +733,14 @@ _repos_branch_pr() {
     fi
     id=$(_repos_owner_repo "$url")
     prs=$(timeout 10 gh pr list -R "$id" --head "$branch" --state all \
-        --json number,state,url,isCrossRepository </dev/null 2>/dev/null) || { echo null; return 1; }
-    jq -c 'map(select(.isCrossRepository | not)) | sort_by(.state == "OPEN", .number) | last
-        | if . then {number, state, url} else null end' <<< "$prs"
+        --json number,title,state,isDraft,reviewDecision,mergeStateStatus,url,isCrossRepository </dev/null 2>/dev/null) || { echo null; return 1; }
+    jq -c '
+        def can_merge:
+            .state == "OPEN" and (.isDraft | not) and .reviewDecision != "CHANGES_REQUESTED"
+            and (.mergeStateStatus == "UNKNOWN" and .reviewDecision == "APPROVED"
+                or (.mergeStateStatus | IN("CLEAN", "UNSTABLE", "HAS_HOOKS")));
+        map(select(.isCrossRepository | not)) | sort_by(.state == "OPEN", .number) | last
+        | if . then {number, title, state, is_draft: .isDraft, can_merge: can_merge, url} else null end' <<< "$prs"
 }
 
 _repos_wip_record() {
@@ -902,6 +908,37 @@ _repos_status() {
     if [[ ${#off_main[@]} -eq 0 ]] && [[ ${#dirty[@]} -eq 0 ]] && [[ ${#has_merged[@]} -eq 0 ]]; then
         echo "✅ All repos are clean and on main"
     fi
+}
+
+_repos_prs() {
+    if ! command -v jq >/dev/null 2>&1; then
+        echo "❌ Error: jq is required" >&2
+        return 1
+    fi
+    if [[ ! -f "$REPO_STATUS" ]]; then
+        echo "❌ Error: no status snapshot: $REPO_STATUS" >&2
+        echo "   Run 'repos status' to create it" >&2
+        return 1
+    fi
+
+    jq -r '
+        def pr_emoji:
+            if .state == "MERGED" then "🟣"
+            elif .state == "CLOSED" then "🔴"
+            elif .is_draft then "⚪"
+            elif .can_merge then "🟢"
+            else "🟡" end;
+        def commit_state:
+            if .unmerged_commits == 0 then "✅ merged" else "\(.unmerged_commits) unmerged commit(s)" end;
+        ([.repos[] | select(.pr)] | sort_by(.name, .root)) as $with_pr
+        | if ($with_pr | length) == 0 then "No PRs in snapshot from \(.generated)"
+          else "🔀 PRs in snapshot from \(.generated) (\($with_pr | length)):",
+            ($with_pr[] | "",
+                "📁 [\(.root)] \(.name)",
+                "  \(.pr | pr_emoji) \(.pr.title // "PR #\(.pr.number)")",
+                "  🔗 \(.pr.url)",
+                "  🌿 \(.branch) - \(commit_state)")
+          end' "$REPO_STATUS"
 }
 
 _repos_main() {
@@ -1106,6 +1143,7 @@ _repos_dispatch() {
         cache)          _repos_cache ;;
         clear)          shift; _repos_clear "$@" ;;
         status)         shift; _repos_status "$@" ;;
+        prs)            _repos_prs ;;
         ls)             shift; _repos_ls "$@" ;;
         find)           _repos_find_cmd "$2" ;;
         main)           _repos_main ;;

@@ -293,6 +293,21 @@ REPOS_STATUS_JOBS=24 repos status # more concurrency
    📁 old-project (1 branch(es))
 ```
 
+#### repos prs
+
+Lists the PR for each repo in the last `repos status` snapshot. It reads the snapshot only, so it is instant but as old as the time in the heading; run `repos status` to refresh. Repos on their default branch or without a PR are left out.
+
+**Emoji:** 🟢 GitHub would allow the merge now (approved where approval is required, no conflicts, no blocking checks), 🟡 open but not mergeable yet, ⚪ draft, 🟣 merged, 🔴 closed. Optional checks that are failing or still running do not hold back 🟢.
+
+```
+🔀 PRs in snapshot from 2026-01-02T03:04:05Z (1):
+
+📁 [win] another-project
+  🟢 Fix the login redirect
+  🔗 https://github.com/owner/another-project/pull/46
+  🌿 hotfix - 3 unmerged commit(s)
+```
+
 #### repos main
 
 Switches all repositories to their main branch (main or master).

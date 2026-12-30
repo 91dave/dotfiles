@@ -18,7 +18,7 @@ _fzf_complete_repos() {
     local cmd="${COMP_WORDS[1]:-}"
 
     if [[ $COMP_CWORD -eq 1 ]]; then
-        COMPREPLY=( $(compgen -W "ls find status fetch main clear reset code edit ide cmd cd resolve claude cc view work cache help" -- "$cur") )
+        COMPREPLY=( $(compgen -W "ls find status prs fetch main clear reset code edit ide cmd cd resolve claude cc view work cache help" -- "$cur") )
         return
     fi
 

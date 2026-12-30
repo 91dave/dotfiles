@@ -47,7 +47,7 @@ jq . "$STATUS"
 appears once per copy; say which root each entry is in when the same `name` shows twice.
 
 Each entry in `.repos` has: `name`, `path` (relative to its root), `root`, `abs_path`, `branch`, `default_branch`, `merged`,
-`pr` (`number`, `state` of `OPEN`/`MERGED`/`CLOSED` and `url`, or null when none was found),
+`pr` (`number`, `title`, `state` of `OPEN`/`MERGED`/`CLOSED`, `is_draft`, `can_merge` and `url`, or null when none was found),
 `dirty_files`, `unmerged_commits`, `last_activity` (YYYY-MM-DD), `commits` (newest first,
 each with `sha`, `date`, `subject`), and `changed_files`.
 

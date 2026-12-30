@@ -226,9 +226,9 @@ git -C "$REPO_HOME/sigma" config remote.origin.url https://github.com/acme/sigma
 git config --global "url.$WORK/origin-sigma.git.insteadOf" https://github.com/acme/sigma.git
 
 echo "status shows the open PR for a branch"
-out=$(status_with_prs '[{"number":9,"state":"MERGED","url":"u9","isCrossRepository":false},{"number":7,"state":"OPEN","url":"u7","isCrossRepository":false}]')
+out=$(status_with_prs '[{"number":9,"state":"MERGED","title":"Title 9","isDraft":false,"url":"u9","isCrossRepository":false},{"number":7,"state":"OPEN","title":"Title 7","isDraft":false,"url":"u7","isCrossRepository":false}]')
 contains "open PR preferred" "sigma (work/thing #7) 💻 ⚠️ 1 unmerged" "$out"
-check "PR in snapshot" '{"number":7,"state":"OPEN","url":"u7"}' "$(pr_in_snapshot)"
+check "PR in snapshot" '{"number":7,"title":"Title 7","state":"OPEN","is_draft":false,"can_merge":false,"url":"u7"}' "$(pr_in_snapshot)"
 contains "queried by repo and branch" "-R acme/sigma --head work/thing" "$(cat "$WORK/gh-calls")"
 check "only github repos queried" "1" "$(wc -l < "$WORK/gh-calls")"
 
@@ -236,12 +236,28 @@ echo "status snapshot splits commits into sha, date and subject"
 check "commit fields" "$(git -C "$REPO_HOME/sigma" log -1 --format='%h|%ad|%s' --date=short)" \
     "$(jq -r '.repos[] | select(.name == "sigma") | .commits[] | "\(.sha)|\(.date)|\(.subject)"' "$REPO_STATUS")"
 
+echo "status records whether an open PR can be merged"
+can_merge_when() {  # can_merge_when <mergeStateStatus> <reviewDecision> [isDraft]
+    status_with_prs "[{\"number\":7,\"title\":\"t\",\"state\":\"OPEN\",\"isDraft\":${3:-false},\"mergeStateStatus\":\"$1\",\"reviewDecision\":\"$2\",\"url\":\"u\",\"isCrossRepository\":false}]" >/dev/null
+    pr_in_snapshot | jq .can_merge
+}
+check "approved and clean" "true" "$(can_merge_when CLEAN APPROVED)"
+check "no review required" "true" "$(can_merge_when CLEAN "")"
+check "only optional checks failing" "true" "$(can_merge_when UNSTABLE APPROVED)"
+check "review outstanding" "false" "$(can_merge_when BLOCKED REVIEW_REQUIRED)"
+check "approved but blocked by a check" "false" "$(can_merge_when BLOCKED APPROVED)"
+check "approved but conflicting" "false" "$(can_merge_when DIRTY APPROVED)"
+check "changes requested" "false" "$(can_merge_when CLEAN CHANGES_REQUESTED)"
+check "draft" "false" "$(can_merge_when CLEAN APPROVED true)"
+check "approval decides while GitHub is still working it out" "true" "$(can_merge_when UNKNOWN APPROVED)"
+check "unapproved while GitHub is still working it out" "false" "$(can_merge_when UNKNOWN "")"
+
 echo "status labels a PR that is no longer open"
-out=$(status_with_prs '[{"number":3,"state":"MERGED","url":"u3","isCrossRepository":false},{"number":5,"state":"CLOSED","url":"u5","isCrossRepository":false}]')
+out=$(status_with_prs '[{"number":3,"state":"MERGED","title":"Title 3","isDraft":false,"url":"u3","isCrossRepository":false},{"number":5,"state":"CLOSED","title":"Title 5","isDraft":false,"url":"u5","isCrossRepository":false}]')
 contains "latest PR with state" "sigma (work/thing #5 closed)" "$out"
 
 echo "status omits the PR when the branch has none"
-out=$(status_with_prs '[{"number":8,"state":"OPEN","url":"u8","isCrossRepository":true}]')
+out=$(status_with_prs '[{"number":8,"state":"OPEN","title":"Title 8","isDraft":false,"url":"u8","isCrossRepository":true}]')
 contains "fork PR with same branch name ignored" "sigma (work/thing) 💻 ⚠️" "$out"
 check "null in snapshot" "null" "$(pr_in_snapshot)"
 check "no lookup warning" "no" "$([[ "$out" == *"PR lookup failed"* ]] && echo yes || echo no)"
@@ -268,6 +284,44 @@ git -C "$REPO_HOME/sigma" checkout -q --detach
 out=$(status_with_prs '[]')
 contains "detached reported" "sigma (detached HEAD) ⚠️" "$out"
 check "gh not called" "no" "$([[ -f "$WORK/gh-calls" ]] && echo yes || echo no)"
+
+echo "prs lists each PR in the snapshot without querying GitHub"
+cat > "$REPO_STATUS" <<'JSON'
+{"generated": "2026-01-02T03:04:05Z", "repos": [
+  {"name": "zeta", "root": "win", "branch": "b1", "unmerged_commits": 2, "pr": {"number": 1, "title": "Open one", "state": "OPEN", "is_draft": false, "can_merge": true, "url": "u1"}},
+  {"name": "beta", "root": "wsl", "branch": "b2", "unmerged_commits": 0, "pr": {"number": 2, "title": "Merged one", "state": "MERGED", "is_draft": false, "url": "u2"}},
+  {"name": "draft", "root": "win", "branch": "b3", "unmerged_commits": 1, "pr": {"number": 3, "title": "Draft one", "state": "OPEN", "is_draft": true, "url": "u3"}},
+  {"name": "shut", "root": "win", "branch": "b4", "unmerged_commits": 1, "pr": {"number": 4, "title": "Closed one", "state": "CLOSED", "is_draft": true, "url": "u4"}},
+  {"name": "wait", "root": "win", "branch": "b6", "unmerged_commits": 1, "pr": {"number": 6, "title": "Waiting one", "state": "OPEN", "is_draft": false, "can_merge": false, "url": "u6"}},
+  {"name": "nopr", "root": "win", "branch": "b5", "unmerged_commits": 1, "pr": null}
+]}
+JSON
+rm -f "$WORK/gh-calls"
+out=$(PATH="$WORK/bin:$PATH" _repos_dispatch prs 2>&1)
+contains "open PR" "📁 [win] zeta
+  🟢 Open one
+  🔗 u1
+  🌿 b1 - 2 unmerged commit(s)" "$out"
+contains "merged PR" "📁 [wsl] beta
+  🟣 Merged one
+  🔗 u2
+  🌿 b2 - ✅ merged" "$out"
+contains "open PR that cannot merge yet" "🟡 Waiting one" "$out"
+contains "draft PR" "⚪ Draft one" "$out"
+contains "closed draft shown as closed" "🔴 Closed one" "$out"
+contains "snapshot time shown" "2026-01-02T03:04:05Z" "$out"
+check "sorted by name, repos without a PR omitted" "beta draft shut wait zeta" "$(awk '/^📁/{print $3}' <<< "$out" | paste -sd' ')"
+check "gh not called" "no" "$([[ -f "$WORK/gh-calls" ]] && echo yes || echo no)"
+
+echo "prs says so when the snapshot has no PRs"
+echo '{"generated": "x", "repos": []}' > "$REPO_STATUS"
+contains "empty message" "No PRs" "$(_repos_dispatch prs 2>&1)"
+
+echo "prs fails when there is no snapshot"
+rm -f "$REPO_STATUS"
+out=$(_repos_dispatch prs 2>&1); rc=$?
+check "non-zero exit" "1" "$rc"
+contains "points at repos status" "Run 'repos status'" "$out"
 
 # Stand-in for git.exe whose first $1 calls lose output to a WSL interop drop, as seen under concurrency
 make_flaky_git_exe() {
