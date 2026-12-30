@@ -779,7 +779,7 @@ _repos_wip_record() {
             unmerged_commits: $unmerged,
             last_activity: $last,
             commits: ($commits | split("\n") | map(select(length > 0))
-                        | map(split("") | {sha: .[0], date: .[1], subject: .[2]})),
+                        | map(split("\u001f") | {sha: .[0], date: .[1], subject: .[2]})),
             changed_files: ($changed | split("\n") | map(select(length > 0)))
         }' >> "$records_file"
 }

@@ -232,6 +232,10 @@ check "PR in snapshot" '{"number":7,"state":"OPEN","url":"u7"}' "$(pr_in_snapsho
 contains "queried by repo and branch" "-R acme/sigma --head work/thing" "$(cat "$WORK/gh-calls")"
 check "only github repos queried" "1" "$(wc -l < "$WORK/gh-calls")"
 
+echo "status snapshot splits commits into sha, date and subject"
+check "commit fields" "$(git -C "$REPO_HOME/sigma" log -1 --format='%h|%ad|%s' --date=short)" \
+    "$(jq -r '.repos[] | select(.name == "sigma") | .commits[] | "\(.sha)|\(.date)|\(.subject)"' "$REPO_STATUS")"
+
 echo "status labels a PR that is no longer open"
 out=$(status_with_prs '[{"number":3,"state":"MERGED","url":"u3","isCrossRepository":false},{"number":5,"state":"CLOSED","url":"u5","isCrossRepository":false}]')
 contains "latest PR with state" "sigma (work/thing #5 closed)" "$out"
