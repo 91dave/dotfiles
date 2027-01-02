@@ -114,10 +114,12 @@ snapshot() {
     awk '
         { split(FILENAME, f, "/"); pid = f[3]; base = f[4] }
         base == "status" && /^RssAnon:/ { anon[pid] = $2 }
-        base == "cgroup" && /libpod-|podman-/ {
+        base == "cgroup" && (/libpod-|podman-|podman\.service/ || /\/[0-9a-f]{64}$/) {
             pod[pid] = 1
+            if ($0 !~ /podman-pause/) eng[pid] = 1
             if ($0 ~ /libpod-/ && $0 !~ /libpod-conmon-/ &&
-                match($0, /libpod-[^\/]*\.scope/)) ids[substr($0, RSTART, RLENGTH)] = 1
+                match($0, /libpod-[0-9a-f]{64}\.scope/)) ids[substr($0, RSTART + 7, 64)] = 1
+            else if (match($0, /\/[0-9a-f]{64}$/)) ids[substr($0, RSTART + 1, 64)] = 1
         }
         base == "stat" {
             line = $0; sub(/^[^)]*\) /, "", line); split(line, g, " ")
@@ -127,16 +129,23 @@ snapshot() {
             for (p in anon) { t += anon[p]; if (p in pod) pa += anon[p] }
             for (p in jif)  { tj += jif[p];  if (p in pod) pj += jif[p] }
             n = 0; for (i in ids) n++
-            print t+0, pa+0, tj+0, pj+0, n
+            np = 0; for (i in eng) np++
+            print t+0, pa+0, tj+0, pj+0, n, np
         }
     ' /proc/[0-9]*/status /proc/[0-9]*/cgroup /proc/[0-9]*/stat 2>/dev/null </dev/null
 }
 
 set -- $(snapshot); a0=$1 pa0=$2 tj0=$3 pj0=$4
 [ "$interval" != "0" ] && sleep "$interval"
-set -- $(snapshot); a1=$1 pa1=$2 tj1=$3 pj1=$4 c1=$5
+set -- $(snapshot); a1=$1 pa1=$2 tj1=$3 pj1=$4 c1=$5 np1=$6
 
-echo "anon=$((a1*1024)) podanon=$((pa1*1024)) cpu=$(( (tj1-tj0)*1000000/TCK )) podcpu=$(( (pj1-pj0)*1000000/TCK )) ctrs=$c1"
+engine=0
+[ "$np1" -gt 0 ] && engine=1
+for sock in /run/podman/podman.sock /run/user/*/podman/podman.sock; do
+    [ -S "$sock" ] && engine=1
+done
+
+echo "anon=$((a1*1024)) podanon=$((pa1*1024)) cpu=$(( (tj1-tj0)*1000000/TCK )) podcpu=$(( (pj1-pj0)*1000000/TCK )) ctrs=$c1 engine=$engine"
 PROBE
 }
 
@@ -220,9 +229,10 @@ _wsltop_label() {
 _wsltop_runtime_line() {
     local sep="$1" with_label="$2" self_bullet="$3" other_bullet="$4"
     local self="${WSL_DISTRO_NAME:-$(cat /etc/hostname 2>/dev/null)}"
-    local name state ctrs entry selfline="" others=""
-    while IFS=$'\t' read -r name state ctrs; do
+    local name state ctrs engine entry selfline="" others=""
+    while IFS=$'\t' read -r name state ctrs engine; do
         [ -n "$name" ] || continue
+        [ "$engine" = "0" ] && continue
         entry="$name $(_wsltop_glyph "$state" "$ctrs")"
         [ "$with_label" = "1" ] && entry="$entry $(_wsltop_label "$state" "$ctrs")"
         if [ "$name" = "$self" ]; then
@@ -231,7 +241,7 @@ _wsltop_runtime_line() {
             others="${others}${others:+$sep}${other_bullet:+$other_bullet }$entry"
         fi
     done
-    printf '%s' "${selfline}${others:+$sep}${others}"
+    printf '%s' "${selfline}${selfline:+${others:+$sep}}${others}"
 }
 
 _wsltop_cache_path() { printf '%s/wsltop-distros.cache' "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}"; }
@@ -243,21 +253,26 @@ _wsltop_cache_fresh() {
     [ $(( $(date +%s) - mtime )) -lt "$max_age" ]
 }
 
+_wsltop_prior_engine() {
+    awk -F'\t' -v n="$1" '$1 == n && $4 != "" { e = $4 } END { print (e == "" ? 1 : e) }' "$2" 2>/dev/null || echo 1
+}
+
 _wsltop_refresh_cache() {
-    local cache tmp b64 self name state ctrs
+    local cache tmp b64 self name state ctrs engine out
     cache=$(_wsltop_cache_path); tmp="$cache.$$"
     b64=$(_wsltop_probe_source | base64 -w0)
     self="${WSL_DISTRO_NAME:-$(cat /etc/hostname 2>/dev/null)}"
     _wsltop_distros 2>/dev/null | while IFS=$'\t' read -r name state; do
-        ctrs=0
+        ctrs=0; engine=$(_wsltop_prior_engine "$name" "$cache")
         if [ "$state" = "Running" ]; then
             if [ "$name" = "$self" ]; then
-                ctrs=$(printf '%s' "$b64" | base64 -d | sh -s 0 2>/dev/null | _wsltop_field ctrs)
+                out=$(printf '%s' "$b64" | base64 -d | sh -s 0 2>/dev/null)
             else
-                ctrs=$(wsl.exe -d "$name" -- sh -c "echo $b64 | base64 -d | sh -s 0" 2>/dev/null | tr -d '\r' | _wsltop_field ctrs)
+                out=$(wsl.exe -d "$name" --cd / -- sh -c "echo $b64 | base64 -d | sh -s 0" 2>/dev/null | tr -d '\r')
             fi
+            ctrs=$(_wsltop_field ctrs <<< "$out"); engine=$(_wsltop_field engine <<< "$out")
         fi
-        printf '%s\t%s\t%s\n' "$name" "$state" "${ctrs:-0}"
+        printf '%s\t%s\t%s\t%s\n' "$name" "$state" "${ctrs:-0}" "${engine:-1}"
     done > "$tmp" 2>/dev/null
     mv -f "$tmp" "$cache" 2>/dev/null
 }
@@ -344,18 +359,21 @@ wsltop() {
             if [ "$name" = "$self" ]; then
                 printf '%s' "$b64" | base64 -d | sh -s "$interval" > "$work/d.$name" 2>/dev/null &
             else
-                wsl.exe -d "$name" -- sh -c "echo $b64 | base64 -d | sh -s $interval" \
+                wsl.exe -d "$name" --cd / -- sh -c "echo $b64 | base64 -d | sh -s $interval" \
                     2>/dev/null | tr -d '\r' > "$work/d.$name" &
             fi
         done < "$work/distros"
         wait
     )
 
-    local ctrs
+    local ctrs engine
     while IFS=$'\t' read -r name state; do
-        ctrs=0
-        [ -f "$work/d.$name" ] && ctrs=$(_wsltop_field ctrs < "$work/d.$name")
-        printf '%s\t%s\t%s\n' "$name" "$state" "${ctrs:-0}"
+        ctrs=0; engine=$(_wsltop_prior_engine "$name" "$(_wsltop_cache_path)")
+        if [ -f "$work/d.$name" ]; then
+            ctrs=$(_wsltop_field ctrs < "$work/d.$name")
+            engine=$(_wsltop_field engine < "$work/d.$name")
+        fi
+        printf '%s\t%s\t%s\t%s\n' "$name" "$state" "${ctrs:-0}" "${engine:-1}"
     done < "$work/distros" > "$work/runtime"
     [ "$quick" -eq 0 ] && cp -f "$work/runtime" "$(_wsltop_cache_path)" 2>/dev/null
 
@@ -365,7 +383,9 @@ wsltop() {
     local load; load=$(awk '{print $1"  "$2"  "$3}' /proc/loadavg)
 
     printf '\n📊 \033[1mWSL Resources\033[0m%*s%s\n' 34 '' "$(date '+%a %-d %b, %H:%M')"
-    printf '  %s\n\n' "$(_wsltop_runtime_line '    ' 1 '📦' '📦' < "$work/runtime")"
+    local rline; rline=$(_wsltop_runtime_line '    ' 1 '📦' '📦' < "$work/runtime")
+    [ -n "$rline" ] && printf '  %s\n' "$rline"
+    echo
 
     if [ "$quick" -eq 0 ]; then
         local cfg="${USERPROFILE_WSL:-$HOME}/.wslconfig"
@@ -411,12 +431,17 @@ wsltop() {
             printf '  %-38s %9s %7s   \033[2m%s\033[0m\n' "$name" "-" "-" "$state"
             continue
         fi
-        local anon=0 podanon=0 cpu=0 podcpu=0 ctrs=0
+        local anon=0 podanon=0 cpu=0 podcpu=0 ctrs=0 engine=0
         [ -f "$work/d.$name" ] && eval "$(awk '{for(i=1;i<=NF;i++) print $i}' "$work/d.$name" | tr '\n' ';')"
         attributed=$((attributed + anon))
         local pct_all pct_pod
         pct_all=$(awk -v c="$((cpu-podcpu))" -v i="$interval" -v n="$cpus" 'BEGIN{if(i>0) printf "%.1f%%", c*100/(i*1000000*n); else printf "-"}')
         pct_pod=$(awk -v c="$podcpu" -v i="$interval" -v n="$cpus" 'BEGIN{if(i>0) printf "%.1f%%", c*100/(i*1000000*n); else printf "-"}')
+        if [ "$engine" = "0" ]; then
+            pct_all=$(awk -v c="$cpu" -v i="$interval" -v n="$cpus" 'BEGIN{if(i>0) printf "%.1f%%", c*100/(i*1000000*n); else printf "-"}')
+            printf '  %-24s %-13s %9s %7s   \033[2m%s, no container engine\033[0m\n' "$name" "all" "$(_wsltop_human $anon)" "$pct_all" "$state"
+            continue
+        fi
         printf '  %-24s %-13s %9s %7s   \033[2m%s\033[0m\n' "$name" "ex-podman" "$(_wsltop_human $((anon-podanon)))" "$pct_all" "$state"
         printf '  %-24s %-13s %9s %7s   \033[2m%s containers\033[0m\n' "" "podman" "$(_wsltop_human $podanon)" "$pct_pod" "$ctrs"
     done < "$work/distros"
