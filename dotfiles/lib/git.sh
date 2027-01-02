@@ -8,7 +8,7 @@ source "$_GIT_SCRIPT_DIR/repos-config.sh"
 export WORKTREE_HOME_WIN='C:\Code\worktrees'
 export WORKSPACE_HOME_WIN='C:\Code\workspaces'
 export WORKTREE_HOME=$(wslpath $WORKTREE_HOME_WIN)
-export WORKSPACE_HOME=$(wslpath $WORKSPACE_HOME_WIN)
+export WORKSPACE_HOME=~/workspaces
 
 ## Shared Helpers
 
